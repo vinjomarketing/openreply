@@ -22,6 +22,8 @@
  * gap on BOTH sides of the comparison.
  */
 
+import { TRADITIONAL_TO_SIMPLIFIED_PAIRS } from "./chinese-traditional-to-simplified";
+
 export interface KeywordMatchResult {
   matched: boolean;
   matchedKeyword: string | null;
@@ -155,12 +157,47 @@ export function foldDiacritics(text: string): string {
   return out.normalize("NFC");
 }
 
+let traditionalToSimplified: Map<string, string> | null = null;
+
+/**
+ * Fold Traditional Chinese characters onto their Simplified form, leaving
+ * every other character untouched.
+ *
+ * Commenters type whichever script their keyboard is set to: a campaign keyed
+ * on "剪辑" silently dropped every "剪輯" comment (same word, different
+ * codepoints), and the other way round. Applied to both the comment and the
+ * keyword, so a keyword written in either script matches a comment in either.
+ * The fold is per character (see chinese-traditional-to-simplified.ts), which
+ * is all keyword matching needs: both sides go through the same table.
+ */
+export function foldChineseScript(text: string): string {
+  if (!/\p{Script=Han}/u.test(text)) return text;
+  const table = getTraditionalToSimplified();
+  let out = "";
+  for (const char of text) {
+    out += table.get(char) ?? char;
+  }
+  return out;
+}
+
+function getTraditionalToSimplified(): Map<string, string> {
+  if (traditionalToSimplified) return traditionalToSimplified;
+  const table = new Map<string, string>();
+  const chars = Array.from(TRADITIONAL_TO_SIMPLIFIED_PAIRS);
+  for (let i = 0; i + 1 < chars.length; i += 2) {
+    table.set(chars[i], chars[i + 1]);
+  }
+  traditionalToSimplified = table;
+  return table;
+}
+
 /**
  * Check if a comment text matches any of the given keywords.
  *
  * Both sides are stripped of special characters and folded for Latin
- * diacritics before comparison, so "PREÇO" matches a "preco" keyword and a
- * "preço" keyword matches a "PRECO" comment.
+ * diacritics and Traditional/Simplified Chinese before comparison, so "PREÇO"
+ * matches a "preco" keyword, a "preço" keyword matches a "PRECO" comment, and
+ * a "剪辑" keyword matches a "剪輯" comment.
  *
  * @param commentText - The raw comment text to check
  * @param keywords - Array of keywords to match against
@@ -177,8 +214,8 @@ export function matchKeywords(
     return { matched: false, matchedKeyword: null };
   }
 
-  const cleanedText = foldDiacritics(
-    stripSpecialCharacters(normalizeArabicScript(commentText))
+  const cleanedText = foldChineseScript(
+    foldDiacritics(stripSpecialCharacters(normalizeArabicScript(commentText)))
   ).toLowerCase();
 
   if (!cleanedText) {
@@ -186,8 +223,8 @@ export function matchKeywords(
   }
 
   for (const keyword of keywords) {
-    const cleanedKeyword = foldDiacritics(
-      stripSpecialCharacters(normalizeArabicScript(keyword))
+    const cleanedKeyword = foldChineseScript(
+      foldDiacritics(stripSpecialCharacters(normalizeArabicScript(keyword)))
     ).toLowerCase();
 
     if (!cleanedKeyword) continue;
